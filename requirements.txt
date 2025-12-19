@@ -1,0 +1,6 @@
+pydantic-ai
+mcp
+openai
+python-dotenv
+nicegui
+aiosqlite

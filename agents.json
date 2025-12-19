@@ -1,0 +1,13 @@
+[
+    {
+        "name": "Test Agent",
+        "markdown_description": "A test agent to verify loading.",
+        "model": "local-model",
+        "system_prompt": "You are a test.",
+        "icon": "🧪",
+        "enabled_tools": [
+            "read_resource"
+        ],
+        "startup_prompt": "None"
+    }
+]
