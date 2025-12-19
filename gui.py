@@ -121,96 +121,121 @@ app.on_startup(clear_debug_log)
 app.on_startup(load_tools_state)
 app.on_shutdown(close_mcp_servers)
 
+import uuid
+
 @ui.page('/')
 async def main_page():
     # Enable Dark Mode
     ui.dark_mode().enable()
     
+    # Session Management
+    # Always force stable ID for local desktop app to ensure DB connectivity
+    app.storage.user['user_id'] = "local_user"
+    
+    user_id = app.storage.user['user_id']
+    
     # --- Sidebar (Left Drawer) ---
-    with ui.left_drawer(value=True).classes('bg-slate-900 text-white border-r border-slate-700'):
+    with ui.left_drawer(value=True).classes('bg-slate-900 text-white border-r border-slate-700 w-72'):
         ui.label('🤖 Pydantic Chat').classes('text-xl font-bold p-4')
+        ui.label(f'User: {user_id[:8]}...').classes('text-xs text-slate-500 px-4 pb-2')
         
-        # New Chat Button
-        ui.button('New Chat', icon='add').classes('w-full mb-4 bg-blue-600 hover:bg-blue-500')
-        
-        # Agents List
-        with ui.expansion('Agents', icon='group', value=True).classes('w-full text-slate-200'):
-            with ui.column().classes('gap-1 pl-4'):
-                if not AGENTS:
-                    ui.label("No agents found").classes('text-sm text-slate-500')
-                for agent in AGENTS:
-                    ui.button(agent, icon='person').props('flat align=left').classes('w-full text-slate-300 hover:text-white')
+        # Session Management Actions
+        async def create_new_session_ui():
+            if not PROMPT_DB: return
+            # title based on timestamp or generic
+            title = f"Chat {datetime.now().strftime('%H:%M')}"
+            new_id = await PROMPT_DB.create_session(user_id, title)
+            await load_session(new_id)
+            await refresh_session_list()
 
-        ui.separator().classes('my-2 bg-slate-700')
+        ui.button('New Chat', icon='add', on_click=create_new_session_ui).classes('mx-4 mb-4 bg-blue-600 hover:bg-blue-500 text-sm')
+        
+        # Session List
+        ui.label('History').classes('px-4 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2')
+        sessions_container = ui.column().classes('w-full gap-1 px-2 mb-4 scroll-smooth')
+        
+        async def delete_session_ui(s_id):
+            await PROMPT_DB.delete_session(s_id)
+            await refresh_session_list()
+            if app.storage.user.get('current_session_id') == s_id:
+                chat_container.clear()
+                app.storage.user['current_session_id'] = None
+
+        async def refresh_session_list():
+            sessions_container.clear()
+            if not PROMPT_DB: return
+            
+            sessions = await PROMPT_DB.get_sessions(user_id)
+            current_id = app.storage.user.get('current_session_id')
+            
+            with sessions_container:
+                if not sessions:
+                    ui.label('No chats yet').classes('text-xs text-slate-600 px-2 italic')
+                
+                for s in sessions:
+                    # Active state style
+                    bg_class = 'bg-slate-800' if s.id == current_id else 'hover:bg-slate-800/50'
+                    
+                    with ui.row().classes(f'w-full items-center justify-between p-2 rounded cursor-pointer transition-colors {bg_class} group'):
+                        with ui.row().classes('items-center gap-2 overflow-hidden flex-grow').on('click', lambda _, s_id=s.id: load_session(s_id)):
+                            ui.icon('chat_bubble_outline', size='xs').classes('text-slate-500')
+                            ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
+                        
+                        # Delete button (visible on hover)
+                        ui.icon('delete', size='xs').classes('text-red-900/0 group-hover:text-red-500/100 transition-colors cursor-pointer').on('click', lambda _, s_id=s.id: delete_session_ui(s_id))
+
+        # Agents List
+        with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
+            with ui.column().classes('gap-1 pl-4 pb-2'):
+                if not AGENTS:
+                    ui.label("No agents found").classes('text-xs text-slate-500')
+                for agent in AGENTS:
+                    ui.button(agent, icon='person').props('flat align=left dense').classes('w-full text-slate-400 hover:text-white text-xs')
+
+        ui.separator().classes('my-2 bg-slate-700/50')
 
         # Tools List
-        # Note: TOOLS population is async on startup. 
-        # Ideally we wrap this in a refreshable, but for simplicity assuming startup finishes first.
-        with ui.expansion('MCP Tools', icon='extension', value=True).classes('w-full text-slate-200'):
-             with ui.column().classes('gap-2 pl-2'):
-                # Bind Switch Logic
+        with ui.expansion('MCP Tools', icon='extension', value=False).classes('w-full text-slate-400 text-sm'):
+             with ui.column().classes('gap-2 pl-2 pb-2'):
                 def toggle_tool(tool_name, value):
-                    if value:
-                        ENABLED_TOOLS.add(tool_name)
-                    else:
-                        ENABLED_TOOLS.discard(tool_name)
+                    if value: ENABLED_TOOLS.add(tool_name)
+                    else: ENABLED_TOOLS.discard(tool_name)
                     save_tools_state()
 
-                # Built-in
-                ui.label("🔌 Built-in").classes('text-xs font-bold text-slate-400 mt-2')
-                
                 # Check persistence for built-in
                 if not os.path.exists(TOOLS_STATE_FILE):
-                    # Default enable
                     ENABLED_TOOLS.add("read_resource")
                 
                 is_read_resource_enabled = "read_resource" in ENABLED_TOOLS
-                
                 with ui.row().classes('items-center gap-2'):
-                    ui.switch(value=is_read_resource_enabled, on_change=lambda e: toggle_tool("read_resource", e.value)).props('dense').classes('text-green-400')
-                    ui.label('read_resource').classes('text-sm text-slate-300')
+                    ui.switch(value=is_read_resource_enabled, on_change=lambda e: toggle_tool("read_resource", e.value)).props('dense size=sm').classes('text-green-400')
+                    ui.label('read_resource').classes('text-xs text-slate-300')
                     
-                # Dynamic Logic
-                # Use a container to populate later if empty?
-                tools_container = ui.column().classes('w-full')
-                
                 if TOOLS:
                     for server, tool_list in TOOLS.items():
-                        ui.label(f"🔌 {server}").classes('text-xs font-bold text-slate-400 mt-2')
+                        ui.label(f"{server}").classes('text-[10px] font-bold text-slate-500 mt-1 uppercase')
                         for tool in tool_list:
-                             # Default enabled logic
-                             if not os.path.exists(TOOLS_STATE_FILE):
-                                 # No state file -> Default Enable and add to set
-                                 ENABLED_TOOLS.add(tool)
-
+                             if not os.path.exists(TOOLS_STATE_FILE): ENABLED_TOOLS.add(tool)
                              is_enabled = tool in ENABLED_TOOLS
-                             
                              with ui.row().classes('items-center gap-2'):
-                                sw = ui.switch(value=is_enabled, on_change=lambda e, t=tool: toggle_tool(t, e.value)).props('dense').classes('text-green-400')
-                                ui.label(tool).classes('text-sm text-slate-300')
-                    
-                    # Save the initial state if we just defaulted everything to True
-                    if not os.path.exists(TOOLS_STATE_FILE):
-                        save_tools_state()
+                                sw = ui.switch(value=is_enabled, on_change=lambda e, t=tool: toggle_tool(t, e.value)).props('dense size=sm').classes('text-green-400')
+                                ui.label(tool).classes('text-xs text-slate-300 break-all')
+                    if not os.path.exists(TOOLS_STATE_FILE): save_tools_state()
                 else:
-                    ui.label("Loading/No tools...").classes('text-xs text-slate-500')
-
+                    ui.label("Loading...").classes('text-xs text-slate-500')
 
     # --- Right Drawer (Prompt Optimization) ---
-    with ui.right_drawer(value=True).classes('bg-slate-900 text-white border-l border-slate-700 p-4'):
+    right_drawer = ui.right_drawer(value=True).classes('bg-slate-900 text-white border-l border-slate-700 p-4 w-80')
+    with right_drawer:
         ui.label('⚙️ Optimization').classes('text-lg font-bold mb-4')
         
         timeline_container = ui.column().classes('w-full gap-4')
         
         async def refresh_timeline():
             timeline_container.clear()
-            if not PROMPT_DB:
-                with timeline_container:
-                     ui.label("DB not initialized").classes('text-xs text-slate-500')
-                return
+            if not PROMPT_DB: return
             
-            # Using fixed user_id for demo. In prod: session ID
-            user_id = "test_user_1" 
+            user_id = app.storage.user.get('user_id') or "default_user"
             history = await PROMPT_DB.get_history(user_id)
             
             with timeline_container:
@@ -218,71 +243,84 @@ async def main_page():
                      ui.label("No optimization history yet.").classes('text-sm text-slate-500 italic')
                 
                 for item in history:
-                     with ui.card().classes('w-full bg-slate-800 border border-slate-600 p-2'):
-                         with ui.row().classes('w-full justify-between items-center mb-1'):
-                             ui.label(f"v{item.version}").classes('text-xs font-bold bg-cyan-900 text-cyan-200 px-2 rounded')
+                     with ui.card().classes('w-full bg-slate-800 border border-slate-600 p-3 rounded-xl'):
+                         with ui.row().classes('w-full justify-between items-center mb-2'):
+                             ui.label(f"v{item.version}").classes('text-xs font-bold bg-cyan-900 text-cyan-200 px-2 py-0.5 rounded')
                              ui.label(item.created_at[:16].replace('T', ' ')).classes('text-[10px] text-slate-500')
                          
-                         with ui.expansion("Guidelines", icon='description').classes('w-full text-slate-300 text-xs bg-slate-900 rounded'):
+                         with ui.expansion("Guidelines", icon='description').classes('w-full text-slate-300 text-xs bg-slate-900/50 rounded'):
                              ui.markdown(item.dynamic_guidelines).classes('text-xs p-2')
 
-        # Initial refresh
         await refresh_timeline()
 
     # --- Chat Logic ---
     from mcp_agent.agent import create_agent
     from pydantic_ai import Agent, PartDeltaEvent, TextPartDelta, FunctionToolCallEvent, FunctionToolResultEvent, FilteredToolset, AgentRunResultEvent, RunContext
+    from pydantic_ai.messages import ModelRequest, UserPromptPart, ModelResponse, TextPart
+    from datetime import datetime
     
     # State for Chat
-    chat_history_state = [] 
     agent_history = [] 
-
-    async def send_message():
-        val = text.value
-        if not val:
-            return
+    generation_task = None
+    
+    async def load_session(session_id):
+        # Update State
+        app.storage.user['current_session_id'] = session_id
+        await refresh_session_list() # Update UI highlight
         
-        text.value = ''
+        # Fetch Data
+        messages = await PROMPT_DB.get_messages(session_id)
         
-        # UI: User Message
+        # Clear UI
+        chat_container.clear()
+        
+        # Reconstruct History & UI
+        nonlocal agent_history
+        agent_history = []
+        
         with chat_container:
-            with ui.row().classes('w-full justify-end'):
-                 with ui.card().classes('bg-slate-700 text-white p-3 rounded-lg max-w-3xl'):
-                     ui.markdown(val)
+            for msg in messages:
+                # 1. Update Agent History (Simplified for text-only persistence for now)
+                # TODO: Store tool calls separately for full reconstruct
+                if msg.role == 'user':
+                    agent_history.append(ModelRequest(parts=[UserPromptPart(content=msg.content)]))
+                    # Render User
+                    with ui.row().classes('w-full justify-end'):
+                         with ui.column().classes('items-end'):
+                            with ui.card().classes('bg-blue-600 text-white p-4 rounded-3xl rounded-tr-none max-w-3xl shadow-lg'):
+                                ui.markdown(msg.content).classes('text-sm')
+                elif msg.role == 'model':
+                     agent_history.append(ModelResponse(parts=[TextPart(content=msg.content)]))
+                     # Render Model
+                     with ui.row().classes('w-full justify-start'):
+                         with ui.column().classes('w-full max-w-4xl gap-2'):
+                             with ui.card().classes('bg-slate-800 text-slate-200 p-4 rounded-3xl rounded-tl-none shadow-lg border border-slate-700'):
+                                  ui.markdown(msg.content)
+            
+            # Scroll to bottom
+            ui.timer(0.1, lambda: chat_container.scroll_to(percent=1.0), once=True)
+
+    async def run_generation(text_val):
+        nonlocal generation_task, agent_history
         
         # Prepare Agent
         final_toolsets = []
-        
         for server in MCP_SERVERS:
-            # Create a closure to capture the specific server's prefix
             def create_filter(srv_prefix):
                 def _filter(ctx, tool_def):
-                    # 1. Check exact match (unlikely if prefixed)
-                    if tool_def.name in ENABLED_TOOLS:
-                        return True
-                    
-                    # 2. Check match with prefix stripped
+                    if tool_def.name in ENABLED_TOOLS: return True
                     if srv_prefix and tool_def.name.startswith(f"{srv_prefix}_"):
                         stripped_name = tool_def.name[len(srv_prefix)+1:]
-                        if stripped_name in ENABLED_TOOLS:
-                            return True
-                    
-                    print(f"DEBUG: Tool filtered out: {tool_def.name} (Prefix: {srv_prefix})")
+                        if stripped_name in ENABLED_TOOLS: return True
                     return False
                 return _filter
-
-            print(f"DEBUG: Adding filtered toolset for {server.tool_prefix}")
             final_toolsets.append(FilteredToolset(server, create_filter(server.tool_prefix)))
 
         try:
              model_name = "local-model" 
+             user_id = app.storage.user.get('user_id') or "default_user"
              
-             # Create PromptManager linked to the same DB
-             # Using fixed user_id matching timeline
-             prompt_manager = PromptManager(
-                user_id="test_user_1",
-                db=PROMPT_DB
-             )
+             prompt_manager = PromptManager(user_id=user_id, db=PROMPT_DB)
              
              agent = create_agent(
                 model_name=model_name,
@@ -304,258 +342,223 @@ async def main_page():
                 deps_type=PromptManager
             )
              
-             # Register read_resource if enabled
-             # Register read_resource if enabled
              if "read_resource" in ENABLED_TOOLS:
                  @agent.tool
                  async def read_resource(ctx: RunContext, uri: str) -> str:
-                     """
-                     Read a resource from a connected MCP server.
-                     Args:
-                         uri: The URI of the resource to read (e.g., mcp://...)
-                     """
-                     # Access global MCP_SERVERS
                      errors = []
                      for server in MCP_SERVERS:
                          try:
                              content = await server.read_resource(uri)
-                             if content:
-                                 return str(content)
+                             if content: return str(content)
                          except Exception as e:
                              errors.append(f"{server.tool_prefix}: {e}")
                              continue
                      return f"Resource not found: {uri}. Errors: {'; '.join(errors)}"
              
-             # UI: Bot Message Container
+             # UI Containers
              with chat_container:
                  with ui.row().classes('w-full justify-start'):
-                     # Column to hold the sequence of Text -> Tool -> Text
-                     bot_column = ui.column().classes('w-full max-w-4xl gap-1')
+                     bot_column = ui.column().classes('w-full max-w-4xl gap-2')
              
-             nonlocal agent_history 
-             
-             # State for chronological rendering
-             # State for chronological rendering
+             # State Reset
              current_markdown = None 
              current_text_buffer = ""
              active_tool_calls = {}
-
-             # Think Block State
              is_thinking = False
              current_think_ui = None
              current_think_markdown = None
              think_buffer = ""
+             full_final_response = "" # Accumulate for DB
 
-             # Pass prompt_manager as deps
-             async for event in agent.run_stream_events(val, message_history=agent_history, deps=prompt_manager):
-                 # Auto-scroll main container
+             async for event in agent.run_stream_events(text_val, message_history=agent_history, deps=prompt_manager):
                  chat_container.scroll_to(percent=1.0)
                  
-                 # Handle PartStartEvent which may contain the first chunk (e.g. "Ich")
+                 chunk_content = ""
                  if hasattr(event, 'part') and hasattr(event.part, 'content') and isinstance(event.part.content, str):
-                     # Process this like a delta
-                     content = event.part.content
-                     if content:
-                         # We need to process content for tags
-                         # Simple state machine approach
-                         # Note: This handles distinct tags. Split tags across chunks might be rare but possible.
-                         # For robustness, we'd need a buffer. For now, assuming standard tokenization.
-                         
-                         parts = []
-                         # Splitting logic
-                         # Case 1: Enter thinking
-                         if '<think>' in content and not is_thinking:
-                             pre, post = content.split('<think>', 1)
-                             if pre: 
-                                 current_text_buffer += pre
-                                 # Update normal text UI
-                                 if current_markdown: current_markdown.set_content(current_text_buffer)
-                                 else: 
-                                      with bot_column: current_markdown = ui.markdown(current_text_buffer).classes('text-slate-300')
-                             
-                             is_thinking = True
-                             content = post # Process rest as thinking
-                             
-                             # Create Think UI
-                             with bot_column:
-                                 with ui.card().classes('w-full bg-slate-800 border border-slate-600 p-0 mb-2 rounded-xl overflow-hidden') as think_card:
-                                     ui.label('💭 Reasoning Process').classes('text-[10px] font-bold text-slate-500 uppercase tracking-widest px-3 py-1 bg-slate-900 w-full')
-                                     current_think_ui = ui.scroll_area().classes('w-full h-32 px-3 py-2 bg-slate-800/50')
-                                     with current_think_ui:
-                                         current_think_markdown = ui.markdown("").classes('text-xs text-slate-400 italic font-mono leading-relaxed')
-                         
-                         # Case 2: Exit thinking
-                         if '</think>' in content and is_thinking:
-                             pre, post = content.split('</think>', 1)
-                             if pre:
-                                 think_buffer += pre
-                                 if current_think_markdown: 
-                                     current_think_markdown.set_content(think_buffer)
-                                     current_think_ui.scroll_to(percent=1.0)
-                             
-                             is_thinking = False
-                             content = post # Process rest as normal text
-                             current_text_buffer = "" # Reset for new text block
-                             current_markdown = None # Start new markdown block
-                         
-                         # Append content to appropriate buffer
-                         if is_thinking:
-                             think_buffer += content
-                             if current_think_markdown: 
-                                 current_think_markdown.set_content(think_buffer)
-                                 current_think_ui.scroll_to(percent=1.0)
-                         else:
-                             current_text_buffer += content
-                             if current_markdown is None:
-                                  if len(current_text_buffer) > 0: # render immediately if we have buffer
-                                      with bot_column:
-                                          current_markdown = ui.markdown(current_text_buffer).classes('text-slate-300')
-                             else:
-                                  current_markdown.set_content(current_text_buffer)
-
+                     chunk_content = event.part.content
+                 elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+                     chunk_content = event.delta.content_delta
                  
-                 if isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
-                     content = event.delta.content_delta
-                     
-                     # REPEAT LOGIC (Refactoring to function would be cleaner, but inline for now to avoid scope issues)
-                     # Case 1: Enter thinking
-                     if '<think>' in content and not is_thinking:
-                         pre, post = content.split('<think>', 1)
+                 if chunk_content:
+                     # Parse <think> tags
+                     if '<think>' in chunk_content and not is_thinking:
+                         pre, post = chunk_content.split('<think>', 1)
                          if pre: 
                              current_text_buffer += pre
+                             full_final_response += pre
                              if current_markdown: current_markdown.set_content(current_text_buffer)
                              else: 
-                                  with bot_column: current_markdown = ui.markdown(current_text_buffer).classes('text-slate-300')
-                                  
+                                  with bot_column: 
+                                      with ui.card().classes('bg-slate-800 text-slate-200 p-4 rounded-3xl rounded-tl-none shadow-lg border border-slate-700'): 
+                                          current_markdown = ui.markdown(current_text_buffer)
                          is_thinking = True
-                         content = post
+                         chunk_content = post
                          
-                         # Break current text stream if any
-                         current_text_buffer = ""
-                         current_markdown = None
-
-                         # Create Think UI
                          with bot_column:
-                             with ui.card().classes('w-full bg-slate-800 border border-slate-600 p-0 mb-2 rounded-xl overflow-hidden') as think_card:
-                                 ui.label('💭 Reasoning Process').classes('text-[10px] font-bold text-slate-500 uppercase tracking-widest px-3 py-1 bg-slate-900 w-full')
-                                 current_think_ui = ui.scroll_area().classes('w-full h-32 px-3 py-2 bg-slate-800/50')
+                             with ui.card().classes('w-full bg-slate-900/50 border border-cyan-900/30 p-0 mb-2 rounded-2xl overflow-hidden animate-pulse') as think_card:
+                                 ui.label('🧬 Reasoning Process').classes('text-[10px] font-bold text-cyan-500 uppercase tracking-widest px-4 py-2 bg-slate-900/80 w-full border-b border-cyan-900/30')
+                                 current_think_ui = ui.scroll_area().classes('w-full h-40 px-4 py-3')
                                  with current_think_ui:
                                      current_think_markdown = ui.markdown("").classes('text-xs text-slate-400 italic font-mono leading-relaxed')
-
-                     # Case 2: Exit thinking
-                     if '</think>' in content and is_thinking:
-                         pre, post = content.split('</think>', 1)
+ 
+                     if '</think>' in chunk_content and is_thinking:
+                         pre, post = chunk_content.split('</think>', 1)
                          if pre:
                              think_buffer += pre
                              if current_think_markdown: 
                                  current_think_markdown.set_content(think_buffer)
                                  current_think_ui.scroll_to(percent=1.0)
-                         
                          is_thinking = False
-                         content = post
+                         chunk_content = post
                          current_text_buffer = "" 
-                         current_markdown = None # Start new text block
+                         current_markdown = None 
                      
-                     # Append
                      if is_thinking:
-                         think_buffer += content
+                         think_buffer += chunk_content
                          if current_think_markdown: 
                              current_think_markdown.set_content(think_buffer)
                              current_think_ui.scroll_to(percent=1.0)
                      else:
-                         current_text_buffer += content
-                         
+                         current_text_buffer += chunk_content
+                         full_final_response += chunk_content
                          if current_markdown is None:
-                             if len(current_text_buffer) > 20: 
+                             if len(current_text_buffer) > 0:
                                  with bot_column:
-                                     current_markdown = ui.markdown(current_text_buffer).classes('text-slate-300')
+                                     with ui.card().classes('bg-slate-800 text-slate-200 p-4 rounded-3xl rounded-tl-none shadow-lg border border-slate-700'):
+                                         current_markdown = ui.markdown(current_text_buffer)
                          else:
                              current_markdown.set_content(current_text_buffer)
-                     
+ 
                  elif isinstance(event, FunctionToolCallEvent):
-                     # Tool Call: Break the current text block
                      current_markdown = None 
                      current_text_buffer = ""
-                     
                      call_id = event.part.tool_call_id
-                     name = event.part.tool_name
-                     args = event.part.args
-                     
-                     if isinstance(args, str):
-                         args_display = args
-                     else:
-                         args_display = json.dumps(args, indent=2)
-
+                     args_display = event.part.args if isinstance(event.part.args, str) else json.dumps(event.part.args, indent=2)
+ 
                      with bot_column:
-                         # Render Tool Block immediately below previous text
-                         with ui.expansion(f"🛠️ {name}", icon='code').classes('w-full bg-slate-900 border border-slate-700 rounded text-cyan-400 font-mono text-sm') as expansion:
+                         with ui.expansion(f"🛠️ {event.part.tool_name}", icon='build').classes('w-full bg-slate-900 border border-slate-700 rounded-xl text-cyan-400 font-mono text-sm shadow-sm group') as expansion:
                              active_tool_calls[call_id] = expansion
-                             ui.label('Arguments:').classes('text-slate-500 text-xs font-bold mt-1')
-                             ui.code(args_display, language='json').classes('bg-transparent text-xs text-slate-400 p-0')
-                             
-                             ui.label('Result:').classes('text-slate-500 text-xs font-bold mt-2')
-                             result_ui = ui.markdown('*Waiting...*').classes('text-xs text-slate-400')
+                             ui.label('Arguments').classes('text-slate-500 text-[10px] font-bold uppercase tracking-widest mt-2 px-2')
+                             ui.code(args_display, language='json').classes('bg-transparent text-xs text-slate-400 p-2')
+                             ui.label('Result').classes('text-slate-500 text-[10px] font-bold uppercase tracking-widest mt-2 px-2')
+                             result_ui = ui.markdown('_Running..._').classes('text-xs text-yellow-500/80 px-2 pb-2')
                              expansion.result_ui = result_ui
                         
                  elif isinstance(event, FunctionToolResultEvent):
-                     call_id = event.tool_call_id
                      result = event.result.content if event.result else "No result"
-                     
-                     if call_id in active_tool_calls:
-                         expansion = active_tool_calls[call_id]
+                     if event.tool_call_id in active_tool_calls:
+                         expansion = active_tool_calls[event.tool_call_id]
+                         content_str = (json.dumps(json.loads(result), indent=2) if isinstance(result, str) and result.strip().startswith('{') else str(result))
                          if hasattr(expansion, 'result_ui'):
-                             try:
-                                 if isinstance(result, str):
-                                     parsed = json.loads(result)
-                                     expansion.result_ui.set_content(f"```json\n{json.dumps(parsed, indent=2)}\n```")
-                                 else:
-                                     expansion.result_ui.set_content(f"```text\n{result}\n```")
-                             except:
-                                 expansion.result_ui.set_content(f"```text\n{result}\n```")
-                         
+                             expansion.result_ui.set_content(f"```text\n{content_str}\n```")
+                             expansion.result_ui.classes(remove='text-yellow-500/80', add='text-green-400/80')
                          expansion.props("header-class='text-green-400'")
-                         
-                         # After tool result, ensure next text creates a NEW block
                          current_markdown = None
-
+ 
                  elif isinstance(event, AgentRunResultEvent):
                       agent_history = event.result.all_messages()
- 
-
-             # Flush any remaining buffer if it was too short to trigger creation
+              
              if current_markdown is None and current_text_buffer:
                   with bot_column:
-                      current_markdown = ui.markdown(current_text_buffer).classes('text-slate-300')
+                      with ui.card().classes('bg-slate-800 text-slate-200 p-4 rounded-3xl rounded-tl-none shadow-lg border border-slate-700'):
+                          current_markdown = ui.markdown(current_text_buffer)
 
-             # Refresh the timeline to show any updates
              await refresh_timeline()
-
+             
+             # Save Final Response to DB
+             session_id = app.storage.user.get('current_session_id')
+             if session_id and full_final_response:
+                  await PROMPT_DB.save_message(session_id, 'model', full_final_response)
+ 
+        except asyncio.CancelledError:
+            ui.notify('Generation stopped by user', type='warning')
         except Exception as e:
             with chat_container:
                 with ui.chat_message(name='System', stamp='now'):
-                    ui.label(f"Error: {e}").classes('text-red-500')
+                     ui.label(f"Error: {e}").classes('text-red-500')
+        finally:
+             generation_task = None
+             send_btn.set_visibility(True)
+             stop_btn.set_visibility(False)
+             chat_container.scroll_to(percent=1.0)
+ 
+    async def start_chat():
+        val = text.value
+        if not val: return
+        text.value = ''
         
-        chat_container.scroll_to(percent=1.0)
+        # Ensure Session Exists
+        session_id = app.storage.user.get('current_session_id')
+        if not session_id:
+            # Create new session automatically on first message
+            title = val[:30] + "..." if len(val) > 30 else val
+            session_id = await PROMPT_DB.create_session(app.storage.user['user_id'], title)
+            app.storage.user['current_session_id'] = session_id
+            await refresh_session_list()
+            
+        # UI: User Message
+        with chat_container:
+            with ui.row().classes('w-full justify-end'):
+                 with ui.column().classes('items-end'):
+                    with ui.card().classes('bg-blue-600 text-white p-4 rounded-3xl rounded-tr-none max-w-3xl shadow-lg'):
+                        ui.markdown(val).classes('text-sm')
+        
+        # Save User Message to DB
+        await PROMPT_DB.save_message(session_id, 'user', val)
+        
+        nonlocal generation_task
+        send_btn.set_visibility(False)
+        stop_btn.set_visibility(True)
+        generation_task = asyncio.create_task(run_generation(val))
+ 
+    async def stop_chat():
+        nonlocal generation_task
+        if generation_task:
+            generation_task.cancel()
+            generation_task = None
+            ui.notify("Stopping...", type='info')
+            
+    # Load initial sessions on startup (client-side)
+    ui.timer(0.1, refresh_session_list, once=True)
+    
+    # Reload last active session if exists
+    async def init_last_session():
+        last_id = app.storage.user.get('current_session_id')
+        if last_id:
+             await load_session(last_id)
+    ui.timer(0.2, init_last_session, once=True)
 
     # --- Main Content (Chat) ---
-    with ui.column().classes('w-full h-screen p-0 m-0 bg-slate-950'): # Darker background
-        # Header (Minimal)
-        with ui.row().classes('w-full p-3 border-b border-slate-800 items-center justify-between bg-slate-900'):
-            ui.label('Chat').classes('text-sm font-bold text-slate-400 uppercase tracking-wider')
-            model_select = ui.select(['gpt-4o', 'local-model'], value='local-model').props('dense options-dense outlined').classes('w-40 text-slate-300')
+    with ui.column().classes('w-full h-screen p-0 m-0 bg-slate-950'): 
+        # Header 
+        with ui.row().classes('w-full px-6 py-4 border-b border-slate-800 items-center justify-between bg-slate-900/80 backdrop-blur-md sticky top-0 z-50'):
+            with ui.row().classes('items-center gap-3'):
+                ui.icon('smart_toy', size='sm').classes('text-cyan-400')
+                ui.label('Pydantic Agent').classes('text-base font-bold text-slate-200 tracking-wide')
+            
+            with ui.row().classes('items-center gap-2'):
+                 model_select = ui.select(['gpt-4o', 'local-model'], value='local-model').props('dense options-dense outlined rounded behavior=menu').classes('w-48 text-slate-300')
+                 ui.button(icon='tune', on_click=lambda: right_drawer.toggle()).props('flat round color=slate-400').classes('hover:bg-slate-800')
 
-        # Chat History (Scrollable)
-        chat_container = ui.scroll_area().classes('flex-grow w-full p-4 gap-4')
+        # Chat History 
+        chat_container = ui.scroll_area().classes('flex-grow w-full px-4 py-6 gap-6 bg-slate-950')
         with chat_container:
-            # Initial Greeting (Card style)
             with ui.row().classes('w-full justify-start'):
                  with ui.column().classes('w-full max-w-4xl gap-1'):
-                     ui.markdown('Hello! How can I help you today?').classes('text-slate-300')
+                     with ui.card().classes('bg-slate-800 text-slate-200 p-4 rounded-3xl rounded-tl-none shadow-lg border border-slate-700'):
+                         ui.markdown('Hello! How can I help you today?').classes('text-sm')
 
         # Footer (Input)
-        with ui.row().classes('w-full p-4 bg-slate-900 border-t border-slate-800 items-center gap-2'):
-            # Input matching the dark theme better
-            text = ui.textarea(placeholder='Type a message...').props('rows=1 rounded outlined input-class=text-slate-300 bg-color=slate-800').classes('flex-grow').on('keydown.enter.prevent', send_message)
-            ui.button(icon='send', on_click=send_message).props('round flat color=cyan')
+        with ui.row().classes('w-full px-6 py-4 bg-slate-900 border-t border-slate-800 items-center gap-4'):
+            text = ui.textarea(placeholder='Type a message...').props('rows=1 rounded outlined input-class=text-slate-300 bg-color=slate-800/50 standout autogrow').classes('flex-grow text-base').on('keydown.enter.prevent', start_chat)
+            
+            with ui.row().classes('relative'):
+                send_btn = ui.button(icon='send', on_click=start_chat).props('round glossy color=cyan size=lg').classes('shadow-lg hover:shadow-cyan-500/20 transition-all')
+                stop_btn = ui.button(icon='stop', on_click=stop_chat).props('round glossy color=red size=lg').classes('shadow-lg hover:shadow-red-500/20 transition-all').style('display: none') # Initially hidden via style or visibility prop
+                # Use set_visibility in Logic
 
-ui.run(title="Pydantic Chat", dark=True, port=8000)
+            # Initial Visibility Set (Redundant but safe)
+            stop_btn.set_visibility(False)
+
+if __name__ in {"__main__", "__mp_main__"}:
+    ui.run(title="Pydantic Chat", dark=True, port=8000, storage_secret='secure-secret-key-123')
