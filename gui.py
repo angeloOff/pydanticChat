@@ -181,8 +181,8 @@ async def main_page():
                             ui.icon('chat_bubble_outline', size='xs').classes('text-slate-500')
                             ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
                         
-                        # Delete button (visible on hover)
-                        ui.icon('delete', size='xs').classes('text-red-900/0 group-hover:text-red-500/100 transition-colors cursor-pointer').on('click', lambda _, s_id=s.id: delete_session_ui(s_id))
+                        # Delete button (visible on hover and focus)
+                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: delete_session_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
 
         # Agents List
         with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
@@ -538,7 +538,7 @@ async def main_page():
             
             with ui.row().classes('items-center gap-2'):
                  model_select = ui.select(['gpt-4o', 'local-model'], value='local-model').props('dense options-dense outlined rounded behavior=menu').classes('w-48 text-slate-300')
-                 ui.button(icon='tune', on_click=lambda: right_drawer.toggle()).props('flat round color=slate-400').classes('hover:bg-slate-800')
+                 ui.button(icon='tune', on_click=lambda: right_drawer.toggle()).props('flat round color=slate-400 aria-label="Toggle settings"').classes('hover:bg-slate-800')
 
         # Chat History 
         chat_container = ui.scroll_area().classes('flex-grow w-full px-4 py-6 gap-6 bg-slate-950')
@@ -553,8 +553,8 @@ async def main_page():
             text = ui.textarea(placeholder='Type a message...').props('rows=1 rounded outlined input-class=text-slate-300 bg-color=slate-800/50 standout autogrow').classes('flex-grow text-base').on('keydown.enter.prevent', start_chat)
             
             with ui.row().classes('relative'):
-                send_btn = ui.button(icon='send', on_click=start_chat).props('round glossy color=cyan size=lg').classes('shadow-lg hover:shadow-cyan-500/20 transition-all')
-                stop_btn = ui.button(icon='stop', on_click=stop_chat).props('round glossy color=red size=lg').classes('shadow-lg hover:shadow-red-500/20 transition-all').style('display: none') # Initially hidden via style or visibility prop
+                send_btn = ui.button(icon='send', on_click=start_chat).props('round glossy color=cyan size=lg aria-label="Send message"').classes('shadow-lg hover:shadow-cyan-500/20 transition-all')
+                stop_btn = ui.button(icon='stop', on_click=stop_chat).props('round glossy color=red size=lg aria-label="Stop generation"').classes('shadow-lg hover:shadow-red-500/20 transition-all').style('display: none') # Initially hidden via style or visibility prop
                 # Use set_visibility in Logic
 
             # Initial Visibility Set (Redundant but safe)
