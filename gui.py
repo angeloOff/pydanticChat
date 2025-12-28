@@ -2,6 +2,7 @@ from nicegui import ui, app
 import asyncio
 import json
 import os
+from datetime import datetime
 from dotenv import load_dotenv
 from contextlib import AsyncExitStack
 from pydantic_ai.mcp import MCPServerStdio, MCPServerSSE
@@ -89,7 +90,7 @@ async def init_mcp_servers():
                      MCP_SERVERS.append(server)
                      TOOLS[name] = [] # Init entry
         except Exception as e:
-             ui.notify(f"Error loading MCP config: {e}", type='negative')
+             print(f"Error loading MCP config: {e}")
 
     # Connect and fetch tools
     for server in MCP_SERVERS:
@@ -103,7 +104,6 @@ async def init_mcp_servers():
              TOOLS[prefix] = tool_names
         except Exception as e:
              print(f"Failed to connect to {server.tool_prefix}: {e}")
-             ui.notify(f"Failed to connect to {server.tool_prefix}", type='warning')
 
 async def close_mcp_servers():
      if SERVER_EXIT_STACK:
@@ -161,6 +161,26 @@ async def main_page():
                 chat_container.clear()
                 app.storage.user['current_session_id'] = None
 
+        # Delete Confirmation Dialog
+        session_to_delete = {'id': None}
+        with ui.dialog() as delete_dialog, ui.card().classes('bg-slate-800 border border-slate-700 p-6 rounded-xl w-96'):
+            ui.label('Delete Chat?').classes('text-xl font-bold text-white mb-2')
+            ui.label('This action cannot be undone. Are you sure you want to delete this conversation?').classes('text-sm text-slate-400 mb-6')
+
+            with ui.row().classes('w-full justify-end gap-2'):
+                ui.button('Cancel', on_click=delete_dialog.close).props('flat text-color=slate-400')
+
+                async def confirm_delete():
+                    if session_to_delete['id']:
+                        await delete_session_ui(session_to_delete['id'])
+                    delete_dialog.close()
+
+                ui.button('Delete', on_click=confirm_delete).props('unelevated color=red')
+
+        def prompt_delete(s_id):
+            session_to_delete['id'] = s_id
+            delete_dialog.open()
+
         async def refresh_session_list():
             sessions_container.clear()
             if not PROMPT_DB: return
@@ -182,7 +202,7 @@ async def main_page():
                             ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
                         
                         # Delete button (visible on hover and focus)
-                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: delete_session_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
+                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: prompt_delete(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
 
         # Agents List
         with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
@@ -257,7 +277,6 @@ async def main_page():
     from mcp_agent.agent import create_agent
     from pydantic_ai import Agent, PartDeltaEvent, TextPartDelta, FunctionToolCallEvent, FunctionToolResultEvent, FilteredToolset, AgentRunResultEvent, RunContext
     from pydantic_ai.messages import ModelRequest, UserPromptPart, ModelResponse, TextPart
-    from datetime import datetime
     
     # State for Chat
     agent_history = [] 
