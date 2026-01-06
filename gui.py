@@ -89,7 +89,7 @@ async def init_mcp_servers():
                      MCP_SERVERS.append(server)
                      TOOLS[name] = [] # Init entry
         except Exception as e:
-             ui.notify(f"Error loading MCP config: {e}", type='negative')
+             print(f"Error loading MCP config: {e}")
 
     # Connect and fetch tools
     for server in MCP_SERVERS:
@@ -103,7 +103,6 @@ async def init_mcp_servers():
              TOOLS[prefix] = tool_names
         except Exception as e:
              print(f"Failed to connect to {server.tool_prefix}: {e}")
-             ui.notify(f"Failed to connect to {server.tool_prefix}", type='warning')
 
 async def close_mcp_servers():
      if SERVER_EXIT_STACK:
@@ -154,12 +153,31 @@ async def main_page():
         ui.label('History').classes('px-4 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2')
         sessions_container = ui.column().classes('w-full gap-1 px-2 mb-4 scroll-smooth')
         
-        async def delete_session_ui(s_id):
-            await PROMPT_DB.delete_session(s_id)
-            await refresh_session_list()
-            if app.storage.user.get('current_session_id') == s_id:
-                chat_container.clear()
-                app.storage.user['current_session_id'] = None
+        # Dialog for delete confirmation
+        confirm_delete_dialog = ui.dialog()
+        # We use a mutable list to store the ID to delete, so the inner function can access it
+        session_to_delete = [None]
+
+        async def confirm_delete_ui(s_id):
+            session_to_delete[0] = s_id
+            confirm_delete_dialog.open()
+
+        async def perform_delete():
+            s_id = session_to_delete[0]
+            if s_id:
+                await PROMPT_DB.delete_session(s_id)
+                await refresh_session_list()
+                if app.storage.user.get('current_session_id') == s_id:
+                    chat_container.clear()
+                    app.storage.user['current_session_id'] = None
+            confirm_delete_dialog.close()
+
+        with confirm_delete_dialog, ui.card().classes('bg-slate-800 text-white border border-slate-700'):
+            ui.label('Delete Session').classes('text-lg font-bold text-red-400')
+            ui.label('Are you sure you want to delete this chat session? This action cannot be undone.').classes('text-sm text-slate-300 mt-2')
+            with ui.row().classes('w-full justify-end gap-2 mt-4'):
+                ui.button('Cancel', on_click=confirm_delete_dialog.close).props('flat color=white')
+                ui.button('Delete', on_click=perform_delete).props('flat color=red')
 
         async def refresh_session_list():
             sessions_container.clear()
@@ -182,7 +200,7 @@ async def main_page():
                             ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
                         
                         # Delete button (visible on hover and focus)
-                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: delete_session_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
+                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: confirm_delete_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
 
         # Agents List
         with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
