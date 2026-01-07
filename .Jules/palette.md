@@ -1,7 +1,3 @@
-## 2024-05-23 - [Initial Assessment]
-**Learning:** Found several accessibility gaps in `gui.py`: icon-only buttons missing ARIA labels, hover-only interactive elements.
-**Action:** Prioritize fixing the "Delete Session" experience as it's the most problematic (hidden action).
-
-## 2024-05-23 - [NiceGUI Accessibility]
-**Learning:** NiceGUI's `ui.icon` is not keyboard focusable by default.
-**Action:** Replace clickable icons with `ui.button` using `flat` and `round` props to maintain visual style while gaining accessibility benefits (focus, enter key support).
+## 2026-01-07 - Confirmation Dialog Pattern
+**Learning:** Destructive actions in NiceGUI should use a single reusable `ui.dialog` instance defined at the root of the page scope. Instead of creating new dialogs or adding listeners dynamically, use a state variable (e.g., `pending_delete_id`) to track the context.
+**Action:** For future destructive actions, copy the `confirm_delete_action` pattern used in `gui.py` which cleanly separates the UI component from the dynamic data it acts upon.
