@@ -154,12 +154,32 @@ async def main_page():
         ui.label('History').classes('px-4 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2')
         sessions_container = ui.column().classes('w-full gap-1 px-2 mb-4 scroll-smooth')
         
+        # Confirmation Dialog State
+        confirm_dialog = ui.dialog()
+        # We need a way to pass the session ID to the dialog actions
+        # Using a list to hold the ID is a simple mutable workaround
+        session_to_delete = [None]
+
         async def delete_session_ui(s_id):
-            await PROMPT_DB.delete_session(s_id)
-            await refresh_session_list()
-            if app.storage.user.get('current_session_id') == s_id:
-                chat_container.clear()
-                app.storage.user['current_session_id'] = None
+            session_to_delete[0] = s_id
+
+            with confirm_dialog, ui.card().classes('bg-slate-800 border border-slate-700'):
+                ui.label('Delete Session?').classes('text-lg font-bold text-white')
+                ui.label('This action cannot be undone.').classes('text-sm text-slate-400')
+                with ui.row().classes('w-full justify-end mt-4'):
+                    ui.button('Cancel', on_click=confirm_dialog.close).props('flat color=white')
+                    async def confirm_delete():
+                         if session_to_delete[0]:
+                            await PROMPT_DB.delete_session(session_to_delete[0])
+                            await refresh_session_list()
+                            if app.storage.user.get('current_session_id') == session_to_delete[0]:
+                                chat_container.clear()
+                                app.storage.user['current_session_id'] = None
+                         confirm_dialog.close()
+
+                    ui.button('Delete', on_click=confirm_delete).props('flat color=red')
+
+            confirm_dialog.open()
 
         async def refresh_session_list():
             sessions_container.clear()
