@@ -154,12 +154,42 @@ async def main_page():
         ui.label('History').classes('px-4 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2')
         sessions_container = ui.column().classes('w-full gap-1 px-2 mb-4 scroll-smooth')
         
-        async def delete_session_ui(s_id):
+        # Confirmation Dialog for Deletion
+        with ui.dialog() as delete_dialog, ui.card().classes('bg-slate-800 border border-slate-700 p-6 rounded-xl w-80'):
+            ui.label('Delete Session').classes('text-lg font-bold text-slate-200 mb-2')
+            ui.label('Are you sure you want to delete this session? This action cannot be undone.').classes('text-sm text-slate-400 mb-6')
+
+            with ui.row().classes('w-full justify-end gap-2'):
+                ui.button('Cancel', on_click=delete_dialog.close).props('flat color=slate-400').classes('hover:bg-slate-700')
+                confirm_delete_btn = ui.button('Delete', color='red').props('unelevated')
+
+        async def confirm_delete(s_id):
+            if not PROMPT_DB: return
             await PROMPT_DB.delete_session(s_id)
             await refresh_session_list()
             if app.storage.user.get('current_session_id') == s_id:
                 chat_container.clear()
                 app.storage.user['current_session_id'] = None
+            delete_dialog.close()
+
+        def prompt_delete(s_id):
+            # Update the confirm button handler dynamically
+            # Note: We need to clear the container or use a mutable approach for the handler if it changes.
+            # But here we can just replace the on_click
+            # Actually, modifying on_click of an existing element can be tricky in NiceGUI updates.
+            # Better pattern: Re-render the buttons or use a mutable state.
+
+            # Re-creating the buttons in the dialog is safer to ensure correct closure capture
+            delete_dialog.clear()
+            with delete_dialog, ui.card().classes('bg-slate-800 border border-slate-700 p-6 rounded-xl w-80'):
+                ui.label('Delete Session').classes('text-lg font-bold text-slate-200 mb-2')
+                ui.label('Are you sure you want to delete this session? This action cannot be undone.').classes('text-sm text-slate-400 mb-6')
+
+                with ui.row().classes('w-full justify-end gap-2'):
+                    ui.button('Cancel', on_click=delete_dialog.close).props('flat color=slate-400').classes('hover:bg-slate-700')
+                    ui.button('Delete', on_click=lambda: confirm_delete(s_id), color='red').props('unelevated')
+
+            delete_dialog.open()
 
         async def refresh_session_list():
             sessions_container.clear()
@@ -182,7 +212,7 @@ async def main_page():
                             ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
                         
                         # Delete button (visible on hover and focus)
-                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: delete_session_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
+                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: prompt_delete(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
 
         # Agents List
         with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
