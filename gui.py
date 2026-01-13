@@ -134,6 +134,34 @@ async def main_page():
     
     user_id = app.storage.user['user_id']
     
+    # --- Dialogs ---
+    with ui.dialog() as delete_dialog, ui.card().classes('bg-slate-800 text-slate-200 border border-slate-700 w-full max-w-sm p-6 rounded-xl shadow-2xl'):
+        ui.label('Delete Chat?').classes('text-lg font-bold text-white mb-2')
+        ui.label('This will permanently delete the chat history. This action cannot be undone.').classes('text-sm text-slate-400 mb-6')
+        with ui.row().classes('w-full justify-end gap-3'):
+            ui.button('Cancel', on_click=delete_dialog.close).props('flat color=slate rounded').classes('px-4 hover:bg-slate-700')
+            confirm_delete_btn = ui.button('Delete', color='red').props('unelevated rounded').classes('px-4')
+
+    session_to_delete = None
+
+    async def confirm_delete_session():
+        nonlocal session_to_delete
+        if session_to_delete:
+            await PROMPT_DB.delete_session(session_to_delete)
+            await refresh_session_list()
+            if app.storage.user.get('current_session_id') == session_to_delete:
+                chat_container.clear()
+                app.storage.user['current_session_id'] = None
+        delete_dialog.close()
+        session_to_delete = None
+
+    confirm_delete_btn.on('click', confirm_delete_session)
+
+    def open_delete_dialog(s_id):
+        nonlocal session_to_delete
+        session_to_delete = s_id
+        delete_dialog.open()
+
     # --- Sidebar (Left Drawer) ---
     with ui.left_drawer(value=True).classes('bg-slate-900 text-white border-r border-slate-700 w-72'):
         ui.label('🤖 Pydantic Chat').classes('text-xl font-bold p-4')
@@ -153,13 +181,6 @@ async def main_page():
         # Session List
         ui.label('History').classes('px-4 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2')
         sessions_container = ui.column().classes('w-full gap-1 px-2 mb-4 scroll-smooth')
-        
-        async def delete_session_ui(s_id):
-            await PROMPT_DB.delete_session(s_id)
-            await refresh_session_list()
-            if app.storage.user.get('current_session_id') == s_id:
-                chat_container.clear()
-                app.storage.user['current_session_id'] = None
 
         async def refresh_session_list():
             sessions_container.clear()
@@ -182,7 +203,7 @@ async def main_page():
                             ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
                         
                         # Delete button (visible on hover and focus)
-                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: delete_session_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
+                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: open_delete_dialog(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
 
         # Agents List
         with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
