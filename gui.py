@@ -154,12 +154,32 @@ async def main_page():
         ui.label('History').classes('px-4 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2')
         sessions_container = ui.column().classes('w-full gap-1 px-2 mb-4 scroll-smooth')
         
+        # Delete Confirmation
+        pending_delete_id = None
+        delete_dialog = ui.dialog()
+
+        async def confirm_delete():
+            nonlocal pending_delete_id
+            if pending_delete_id:
+                await PROMPT_DB.delete_session(pending_delete_id)
+                await refresh_session_list()
+                if app.storage.user.get('current_session_id') == pending_delete_id:
+                    chat_container.clear()
+                    app.storage.user['current_session_id'] = None
+            delete_dialog.close()
+            pending_delete_id = None
+
+        with delete_dialog, ui.card().classes('bg-slate-800 border border-slate-700 p-4 rounded-xl shadow-2xl w-80'):
+            ui.label('Delete Chat?').classes('text-lg font-bold text-slate-200')
+            ui.label('Are you sure you want to delete this chat? This action cannot be undone.').classes('text-sm text-slate-400 my-2')
+            with ui.row().classes('w-full justify-end gap-2'):
+                ui.button('Cancel', on_click=delete_dialog.close).props('flat text-color=slate-400 no-caps')
+                ui.button('Delete', on_click=confirm_delete).props('flat text-color=red no-caps')
+
         async def delete_session_ui(s_id):
-            await PROMPT_DB.delete_session(s_id)
-            await refresh_session_list()
-            if app.storage.user.get('current_session_id') == s_id:
-                chat_container.clear()
-                app.storage.user['current_session_id'] = None
+            nonlocal pending_delete_id
+            pending_delete_id = s_id
+            delete_dialog.open()
 
         async def refresh_session_list():
             sessions_container.clear()
