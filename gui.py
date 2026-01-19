@@ -89,7 +89,7 @@ async def init_mcp_servers():
                      MCP_SERVERS.append(server)
                      TOOLS[name] = [] # Init entry
         except Exception as e:
-             ui.notify(f"Error loading MCP config: {e}", type='negative')
+             print(f"Error loading MCP config: {e}")
 
     # Connect and fetch tools
     for server in MCP_SERVERS:
@@ -103,7 +103,6 @@ async def init_mcp_servers():
              TOOLS[prefix] = tool_names
         except Exception as e:
              print(f"Failed to connect to {server.tool_prefix}: {e}")
-             ui.notify(f"Failed to connect to {server.tool_prefix}", type='warning')
 
 async def close_mcp_servers():
      if SERVER_EXIT_STACK:
@@ -134,6 +133,34 @@ async def main_page():
     
     user_id = app.storage.user['user_id']
     
+    # --- Confirmation Dialog ---
+    confirm_dialog = ui.dialog()
+    confirm_message = None
+    confirm_action = None
+
+    async def execute_confirm():
+        nonlocal confirm_action
+        if confirm_action:
+            if asyncio.iscoroutinefunction(confirm_action):
+                await confirm_action()
+            else:
+                confirm_action()
+        confirm_dialog.close()
+
+    def open_confirm_dialog(message, action):
+        nonlocal confirm_action
+        if confirm_message:
+            confirm_message.text = message
+        confirm_action = action
+        confirm_dialog.open()
+
+    with confirm_dialog, ui.card().classes('bg-slate-800 text-white border border-slate-700 p-6 rounded-xl w-96'):
+        ui.label('Confirm Action').classes('text-lg font-bold mb-2')
+        confirm_message = ui.label().classes('text-sm text-slate-300 mb-6')
+        with ui.row().classes('w-full justify-end gap-2'):
+            ui.button('Cancel', on_click=confirm_dialog.close).props('flat text-slate-400').classes('hover:text-white')
+            ui.button('Delete', on_click=execute_confirm).props('flat color=red').classes('bg-red-500/10 hover:bg-red-500/20')
+
     # --- Sidebar (Left Drawer) ---
     with ui.left_drawer(value=True).classes('bg-slate-900 text-white border-r border-slate-700 w-72'):
         ui.label('🤖 Pydantic Chat').classes('text-xl font-bold p-4')
@@ -155,11 +182,14 @@ async def main_page():
         sessions_container = ui.column().classes('w-full gap-1 px-2 mb-4 scroll-smooth')
         
         async def delete_session_ui(s_id):
-            await PROMPT_DB.delete_session(s_id)
-            await refresh_session_list()
-            if app.storage.user.get('current_session_id') == s_id:
-                chat_container.clear()
-                app.storage.user['current_session_id'] = None
+            async def do_delete():
+                await PROMPT_DB.delete_session(s_id)
+                await refresh_session_list()
+                if app.storage.user.get('current_session_id') == s_id:
+                    chat_container.clear()
+                    app.storage.user['current_session_id'] = None
+
+            open_confirm_dialog("Are you sure you want to delete this chat session? This action cannot be undone.", do_delete)
 
         async def refresh_session_list():
             sessions_container.clear()
