@@ -161,6 +161,28 @@ async def main_page():
                 chat_container.clear()
                 app.storage.user['current_session_id'] = None
 
+        # Delete Confirmation Dialog
+        pending_delete_id = None
+
+        with ui.dialog() as delete_dialog, ui.card().classes('bg-slate-800 text-white border border-slate-700'):
+            ui.label('Delete Chat?').classes('text-lg font-bold')
+            ui.label('This action cannot be undone.').classes('text-sm text-slate-400')
+            with ui.row().classes('justify-end w-full gap-2 mt-4'):
+                ui.button('Cancel', on_click=delete_dialog.close).props('flat color=grey')
+
+                async def confirm_delete():
+                    nonlocal pending_delete_id
+                    if pending_delete_id:
+                        await delete_session_ui(pending_delete_id)
+                    delete_dialog.close()
+
+                ui.button('Delete', on_click=confirm_delete).props('flat color=red')
+
+        def open_delete_dialog(s_id):
+            nonlocal pending_delete_id
+            pending_delete_id = s_id
+            delete_dialog.open()
+
         async def refresh_session_list():
             sessions_container.clear()
             if not PROMPT_DB: return
@@ -182,7 +204,7 @@ async def main_page():
                             ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
                         
                         # Delete button (visible on hover and focus)
-                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: delete_session_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
+                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: open_delete_dialog(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
 
         # Agents List
         with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
