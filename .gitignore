@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.nicegui/
+prompts.db
+debug.log
+gui_stdout.log
+gui_stderr.log
+verification/
+.venv/
+.DS_Store
