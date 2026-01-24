@@ -5,3 +5,7 @@
 ## 2024-05-23 - [NiceGUI Accessibility]
 **Learning:** NiceGUI's `ui.icon` is not keyboard focusable by default.
 **Action:** Replace clickable icons with `ui.button` using `flat` and `round` props to maintain visual style while gaining accessibility benefits (focus, enter key support).
+
+## 2024-05-24 - [Confirmation Dialog Pattern]
+**Learning:** Implemented a confirmation dialog for destructive actions using `ui.dialog` and `nonlocal` state variables to avoid creating new dialog instances for every item in a list.
+**Action:** Reuse dialog components for repetitive actions to improve performance and code clarity.
