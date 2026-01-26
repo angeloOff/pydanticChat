@@ -154,6 +154,27 @@ async def main_page():
         ui.label('History').classes('px-4 text-xs font-bold text-slate-500 uppercase tracking-wider mb-2')
         sessions_container = ui.column().classes('w-full gap-1 px-2 mb-4 scroll-smooth')
         
+        # Delete Confirmation State
+        pending_delete_id = None
+
+        with ui.dialog() as delete_dialog, ui.card().classes('bg-slate-800 text-white border border-slate-700'):
+            ui.label('Delete Chat?').classes('text-lg font-bold')
+            ui.label('This action cannot be undone.').classes('text-sm text-slate-400')
+            with ui.row().classes('w-full justify-end gap-2 mt-4'):
+                ui.button('Cancel', on_click=delete_dialog.close).props('flat color=grey')
+
+                async def perform_delete():
+                    if pending_delete_id:
+                        await delete_session_ui(pending_delete_id)
+                    delete_dialog.close()
+
+                ui.button('Delete', on_click=perform_delete).props('flat color=red')
+
+        def confirm_delete(s_id):
+            nonlocal pending_delete_id
+            pending_delete_id = s_id
+            delete_dialog.open()
+
         async def delete_session_ui(s_id):
             await PROMPT_DB.delete_session(s_id)
             await refresh_session_list()
@@ -182,7 +203,7 @@ async def main_page():
                             ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
                         
                         # Delete button (visible on hover and focus)
-                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: delete_session_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
+                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: confirm_delete(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
 
         # Agents List
         with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
