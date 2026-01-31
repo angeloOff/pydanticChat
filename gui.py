@@ -103,7 +103,7 @@ async def init_mcp_servers():
              TOOLS[prefix] = tool_names
         except Exception as e:
              print(f"Failed to connect to {server.tool_prefix}: {e}")
-             ui.notify(f"Failed to connect to {server.tool_prefix}", type='warning')
+             # ui.notify(f"Failed to connect to {server.tool_prefix}", type='warning') # Avoid UI updates during startup
 
 async def close_mcp_servers():
      if SERVER_EXIT_STACK:
@@ -161,6 +161,29 @@ async def main_page():
                 chat_container.clear()
                 app.storage.user['current_session_id'] = None
 
+        # Confirmation Dialog
+        confirm_delete_dialog = ui.dialog()
+        pending_delete_id = None
+
+        async def confirm_delete(s_id):
+            nonlocal pending_delete_id
+            pending_delete_id = s_id
+            confirm_delete_dialog.open()
+
+        async def perform_delete():
+            nonlocal pending_delete_id
+            if pending_delete_id:
+                await delete_session_ui(pending_delete_id)
+                pending_delete_id = None
+            confirm_delete_dialog.close()
+
+        with confirm_delete_dialog, ui.card().classes('bg-slate-800 text-white border border-slate-700'):
+            ui.label('Delete Session?').classes('text-lg font-bold text-red-400')
+            ui.label('This action cannot be undone.').classes('text-sm text-slate-300')
+            with ui.row().classes('w-full justify-end gap-2 mt-4'):
+                ui.button('Cancel', on_click=confirm_delete_dialog.close).props('flat text-color=white')
+                ui.button('Delete', on_click=perform_delete).props('unelevated color=red')
+
         async def refresh_session_list():
             sessions_container.clear()
             if not PROMPT_DB: return
@@ -182,7 +205,7 @@ async def main_page():
                             ui.label(s.title).classes('text-sm text-slate-300 truncate w-32')
                         
                         # Delete button (visible on hover and focus)
-                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: delete_session_ui(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
+                        ui.button(icon='delete', on_click=lambda _, s_id=s.id: confirm_delete(s_id)).props('flat dense round size=sm aria-label="Delete session"').classes('text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity')
 
         # Agents List
         with ui.expansion('Agents', icon='group', value=False).classes('w-full text-slate-400 text-sm'):
