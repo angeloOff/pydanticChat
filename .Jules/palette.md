@@ -5,3 +5,7 @@
 ## 2024-05-23 - [NiceGUI Accessibility]
 **Learning:** NiceGUI's `ui.icon` is not keyboard focusable by default.
 **Action:** Replace clickable icons with `ui.button` using `flat` and `round` props to maintain visual style while gaining accessibility benefits (focus, enter key support).
+
+## 2024-05-24 - [NiceGUI Background Tasks]
+**Learning:** `ui.notify` fails with a `RuntimeError` when called from background tasks (like `@app.on_startup` hooks) because no client is connected.
+**Action:** Use standard logging (print or logger) for startup errors, or conditionally notify only if a client context exists.
